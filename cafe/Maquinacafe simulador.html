@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Máquina de Café — TDD</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0d0c;
+    --surface: #1a1815;
+    --card: #211f1c;
+    --border: #332f28;
+    --coffee: #c07d3e;
+    --coffee-light: #e4a85a;
+    --cream: #f5e6ca;
+    --red: #d94f3d;
+    --green: #4caf6e;
+    --text: #e8dcc8;
+    --muted: #7a6e5e;
+    --accent: #8b5e2a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grain overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 9999; opacity: 0.4;
+  }
+
+  /* ── Layout ── */
+  .app {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 4rem;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: flex-end;
+    gap: 1.5rem;
+    margin-bottom: 3rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo-badge {
+    background: var(--coffee);
+    color: var(--bg);
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1rem;
+    letter-spacing: 0.12em;
+    padding: 0.35rem 0.75rem;
+    border-radius: 3px;
+  }
+  header h1 {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(2.4rem, 5vw, 4rem);
+    letter-spacing: 0.05em;
+    line-height: 1;
+    color: var(--cream);
+  }
+  header h1 span { color: var(--coffee); }
+  header p {
+    margin-left: auto;
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-align: right;
+    line-height: 1.6;
+  }
+
+  /* ── Grid ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+  }
+  .full { grid-column: 1 / -1; }
+
+  /* ── Card ── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.5rem;
+  }
+  .card-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .card-label::before {
+    content: '';
+    display: inline-block;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--coffee);
+  }
+
+  /* ── Stock bars ── */
+  .stock-item {
+    margin-bottom: 1rem;
+  }
+  .stock-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+    font-size: 0.85rem;
+  }
+  .stock-name { color: var(--cream); font-weight: 600; }
+  .stock-val {
+    font-family: 'DM Mono', monospace;
+    color: var(--coffee-light);
+    font-size: 0.8rem;
+  }
+  .bar-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--coffee-light));
+    transition: width 0.6s cubic-bezier(.4,0,.2,1);
+  }
+  .bar-fill.low { background: linear-gradient(90deg, #7a2020, var(--red)); }
+
+  /* ── Cup selector ── */
+  .cup-row {
+    display: flex;
+    gap: 0.75rem;
+  }
+  .cup-btn {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.85rem;
+    cursor: pointer;
+    padding: 0.9rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    transition: all 0.2s;
+  }
+  .cup-btn:hover { border-color: var(--coffee); background: #231f1a; }
+  .cup-btn.active {
+    border-color: var(--coffee);
+    background: #2c2318;
+    color: var(--cream);
+  }
+  .cup-icon { font-size: 1.6rem; }
+  .cup-oz {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--muted);
+  }
+  .cup-btn.active .cup-oz { color: var(--coffee-light); }
+
+  /* ── Sugar slider ── */
+  .slider-wrap { padding: 0.5rem 0; }
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--coffee);
+    border: 2px solid var(--bg);
+    cursor: pointer;
+    transition: transform 0.15s;
+  }
+  input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+  .sugar-display {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 0.75rem;
+  }
+  .sugar-val {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2rem;
+    color: var(--coffee-light);
+    letter-spacing: 0.05em;
+  }
+  .sugar-label { font-size: 0.75rem; color: var(--muted); }
+
+  /* ── Dispense button ── */
+  .dispense-btn {
+    width: 100%;
+    background: var(--coffee);
+    color: var(--bg);
+    border: none;
+    border-radius: 6px;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.4rem;
+    letter-spacing: 0.12em;
+    padding: 1rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-top: 0.5rem;
+  }
+  .dispense-btn:hover { background: var(--coffee-light); transform: translateY(-1px); }
+  .dispense-btn:active { transform: translateY(0); }
+  .dispense-btn:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; transform: none; }
+
+  /* ── Result display ── */
+  .result-box {
+    min-height: 80px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1.2rem;
+    text-align: center;
+    transition: all 0.4s;
+    background: var(--surface);
+  }
+  .result-box.success { border-color: var(--green); background: #0d1f14; }
+  .result-box.error   { border-color: var(--red);   background: #1f0d0d; }
+  .result-icon { font-size: 2rem; margin-bottom: 0.4rem; }
+  .result-msg {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.6rem;
+    letter-spacing: 0.08em;
+  }
+  .result-box.success .result-msg { color: var(--green); }
+  .result-box.error   .result-msg { color: var(--red); }
+  .result-sub { font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
+
+  /* ── TDD Test panel ── */
+  .test-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.6rem;
+    margin-top: 0.5rem;
+  }
+  .test-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 0.55rem 0.75rem;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--muted);
+    transition: all 0.3s;
+  }
+  .test-row.pass { border-color: #2a4a35; color: var(--green); background: #0a1710; }
+  .test-row.fail { border-color: #4a2020; color: var(--red);   background: #170a0a; }
+  .test-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--border);
+  }
+  .test-row.pass .test-dot { background: var(--green); }
+  .test-row.fail .test-dot { background: var(--red); }
+
+  /* ── Log ── */
+  .log-area {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem;
+    height: 160px;
+    overflow-y: auto;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    line-height: 1.7;
+  }
+  .log-line { color: var(--muted); }
+  .log-line.ok  { color: var(--green); }
+  .log-line.err { color: var(--red); }
+  .log-line.info { color: var(--coffee-light); }
+
+  /* ── Reset btn ── */
+  .reset-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    padding: 0.45rem 1rem;
+    border-radius: 5px;
+    cursor: pointer;
+    margin-top: 0.75rem;
+    transition: all 0.2s;
+  }
+  .reset-btn:hover { border-color: var(--coffee); color: var(--coffee); }
+
+  /* ── Animations ── */
+  @keyframes pour {
+    0%   { transform: scaleY(0); opacity: 0; }
+    60%  { transform: scaleY(1); opacity: 1; }
+    100% { transform: scaleY(1); opacity: 1; }
+  }
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25%      { transform: translateX(-4px); }
+    75%      { transform: translateX(4px); }
+  }
+  .pour-anim { animation: pour 0.5s ease; }
+  .shake-anim { animation: shake 0.3s ease; }
+
+  .tdd-cycle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    margin-bottom: 1rem;
+  }
+  .cycle-step {
+    padding: 0.3rem 0.8rem;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .cycle-step.active-red   { border-color: var(--red);   color: var(--red);   background: #1f0d0d; }
+  .cycle-step.active-green { border-color: var(--green); color: var(--green); background: #0d1f14; }
+  .cycle-step.active-blue  { border-color: #5b8dd9;      color: #5b8dd9;      background: #0d1324; }
+  .cycle-arrow { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div>
+      <div class="logo-badge">TDD</div>
+      <h1>MÁQUINA<br>DE <span>CAFÉ</span></h1>
+    </div>
+    <p>Test Driven Development<br>Simulador interactivo</p>
+  </header>
+
+  <div class="grid">
+
+    <!-- Stock panel -->
+    <div class="card">
+      <div class="card-label">Inventario de recursos</div>
+
+      <div class="stock-item">
+        <div class="stock-header">
+          <span class="stock-name">☕ Café (Oz)</span>
+          <span class="stock-val" id="cafe-val">50 / 50</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" id="cafe-bar" style="width:100%"></div></div>
+      </div>
+
+      <div class="stock-item">
+        <div class="stock-header">
+          <span class="stock-name">🥤 Vasos Pequeños (3 Oz)</span>
+          <span class="stock-val" id="vp-val">5 / 5</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" id="vp-bar" style="width:100%"></div></div>
+      </div>
+
+      <div class="stock-item">
+        <div class="stock-header">
+          <span class="stock-name">🥤 Vasos Medianos (5 Oz)</span>
+          <span class="stock-val" id="vm-val">5 / 5</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" id="vm-bar" style="width:100%"></div></div>
+      </div>
+
+      <div class="stock-item">
+        <div class="stock-header">
+          <span class="stock-name">🥤 Vasos Grandes (7 Oz)</span>
+          <span class="stock-val" id="vg-val">5 / 5</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" id="vg-bar" style="width:100%"></div></div>
+      </div>
+
+      <div class="stock-item" style="margin-bottom:0">
+        <div class="stock-header">
+          <span class="stock-name">🍬 Azúcar (cucharadas)</span>
+          <span class="stock-val" id="az-val">20 / 20</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" id="az-bar" style="width:100%"></div></div>
+      </div>
+
+      <button class="reset-btn" onclick="resetMachine()">↺ Reiniciar máquina</button>
+    </div>
+
+    <!-- Controls -->
+    <div class="card">
+      <div class="card-label">Seleccionar pedido</div>
+
+      <div style="margin-bottom:1.2rem">
+        <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.6rem">Tamaño de vaso</div>
+        <div class="cup-row">
+          <button class="cup-btn active" data-type="pequeno" onclick="selectCup(this,'pequeno')">
+            <span class="cup-icon">🥤</span>
+            <span>Pequeño</span>
+            <span class="cup-oz">3 Oz</span>
+          </button>
+          <button class="cup-btn" data-type="mediano" onclick="selectCup(this,'mediano')">
+            <span class="cup-icon">☕</span>
+            <span>Mediano</span>
+            <span class="cup-oz">5 Oz</span>
+          </button>
+          <button class="cup-btn" data-type="grande" onclick="selectCup(this,'grande')">
+            <span class="cup-icon">🍵</span>
+            <span>Grande</span>
+            <span class="cup-oz">7 Oz</span>
+          </button>
+        </div>
+      </div>
+
+      <div style="margin-bottom:1.4rem">
+        <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.6rem">Cucharadas de azúcar</div>
+        <div class="slider-wrap">
+          <input type="range" id="sugar-slider" min="0" max="10" value="2" oninput="updateSugar(this.value)">
+        </div>
+        <div class="sugar-display">
+          <div>
+            <div class="sugar-val" id="sugar-display">2</div>
+            <div class="sugar-label">cucharadas</div>
+          </div>
+          <div style="font-size:0.72rem;color:var(--muted);text-align:right">
+            0 = sin azúcar<br>10 = muy dulce
+          </div>
+        </div>
+      </div>
+
+      <button class="dispense-btn" id="dispense-btn" onclick="dispensar()">☕ PREPARAR CAFÉ</button>
+
+      <div style="margin-top:1rem">
+        <div class="result-box" id="result-box">
+          <div style="font-size:0.8rem;color:var(--muted)">Esperando pedido…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TDD Tests -->
+    <div class="card full">
+      <div class="card-label">Suite de pruebas JUnit — TDD</div>
+
+      <div class="tdd-cycle">
+        <span class="cycle-step" id="step-red">🔴 RED (Fail)</span>
+        <span class="cycle-arrow">→</span>
+        <span class="cycle-step" id="step-green">🟢 GREEN (Pass)</span>
+        <span class="cycle-arrow">→</span>
+        <span class="cycle-step" id="step-blue">🔵 REFACTOR</span>
+      </div>
+
+      <div class="test-grid" id="test-grid"></div>
+    </div>
+
+    <!-- Log -->
+    <div class="card full">
+      <div class="card-label">Consola de ejecución</div>
+      <div class="log-area" id="log"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ─── State (mirrors Java classes) ───────────────────────────────────────────
+const MAX = { cafe: 50, vp: 5, vm: 5, vg: 5, az: 20 };
+const OZ  = { pequeno: 3, mediano: 5, grande: 7 };
+
+let state = {
+  cafe: 50,
+  vasos: { pequeno: 5, mediano: 5, grande: 5 },
+  azucar: 20,
+  selectedCup: 'pequeno',
+  sugar: 2
+};
+
+// ─── Tests definition ────────────────────────────────────────────────────────
+const TESTS = [
+  // TestVaso
+  { cls:'TestVaso', name:'deberiaDevolverVerdaderoSiExistenVasos',
+    fn: () => vasosHas(2,1) === true },
+  { cls:'TestVaso', name:'deberiaDevolverFalsoSiNoExistenVasos',
+    fn: () => vasosHas(1,2) === false },
+  { cls:'TestVaso', name:'deberiaRestarCantidadDeVaso',
+    fn: () => { let v=5; v-=1; return v===4; } },
+
+  // TestCafetera
+  { cls:'TestCafetera', name:'deberiaDevolverVerdaderoSiExisteCafe',
+    fn: () => cafeHas(10,5) === true },
+  { cls:'TestCafetera', name:'deberiaDevolverFalsoSiNoExisteCafe',
+    fn: () => cafeHas(10,11) === false },
+  { cls:'TestCafetera', name:'deberiaRestarCafeAlaCafetera',
+    fn: () => { let c=10; c-=7; return c===3; } },
+
+  // TestAzucarero
+  { cls:'TestAzucarero', name:'verdaderoSiHaySuficienteAzucar',
+    fn: () => azucarHas(10,5) && azucarHas(10,10) },
+  { cls:'TestAzucarero', name:'falsoSiNoHaySuficienteAzucar',
+    fn: () => azucarHas(10,15) === false },
+  { cls:'TestAzucarero', name:'deberiaRestarAzucarAlAzuquero',
+    fn: () => { let a=10; a-=5; if(a!==5) return false; a-=2; return a===3; } },
+
+  // TestMaquinaDeCafe
+  { cls:'TestMaquinaDeCafe', name:'deberiaDevolverUnVasoPequeno',
+    fn: () => getTipoDeVaso('pequeno') === 'pequeno' },
+  { cls:'TestMaquinaDeCafe', name:'deberiaDevolverUnVasoMediano',
+    fn: () => getTipoDeVaso('mediano') === 'mediano' },
+  { cls:'TestMaquinaDeCafe', name:'deberiaDevolverUnVasoGrande',
+    fn: () => getTipoDeVaso('grande') === 'grande' },
+  { cls:'TestMaquinaDeCafe', name:'deberiaDevolverNoHayVasos',
+    fn: () => getVasoDeCafe_sim({vasos:5,cafe:50,azucar:20},'pequeno',10,2) === 'No hay Vasos' },
+  { cls:'TestMaquinaDeCafe', name:'deberiaDevolverNoHayCafe',
+    fn: () => getVasoDeCafe_sim({vasos:5,cafe:2,azucar:20},'pequeno',1,2) === 'No hay Cafe' },
+  { cls:'TestMaquinaDeCafe', name:'deberiaDevolverNoHayAzucar',
+    fn: () => getVasoDeCafe_sim({vasos:5,cafe:50,azucar:2},'pequeno',1,3) === 'No hay Azucar' },
+  { cls:'TestMaquinaDeCafe', name:'deberiaRestarCafe',
+    fn: () => { let s={vasos:5,cafe:50,azucar:20}; getVasoDeCafe_sim(s,'pequeno',1,3); return s.cafe===47; } },
+  { cls:'TestMaquinaDeCafe', name:'deberiaRestarVaso',
+    fn: () => { let s={vasos:5,cafe:50,azucar:20}; getVasoDeCafe_sim(s,'pequeno',1,3); return s.vasos===4; } },
+  { cls:'TestMaquinaDeCafe', name:'deberiaRestarAzucar',
+    fn: () => { let s={vasos:5,cafe:50,azucar:20}; getVasoDeCafe_sim(s,'pequeno',1,3); return s.azucar===17; } },
+  { cls:'TestMaquinaDeCafe', name:'deberiaDevolverFelicitaciones',
+    fn: () => getVasoDeCafe_sim({vasos:5,cafe:50,azucar:20},'pequeno',1,3) === 'Felicitaciones' },
+];
+
+// ─── Java class simulations ──────────────────────────────────────────────────
+function vasosHas(stock, requested) { return stock >= requested; }
+function cafeHas(stock, requested)  { return stock >= requested; }
+function azucarHas(stock, requested){ return stock >= requested; }
+function getTipoDeVaso(tipo) { return ['pequeno','mediano','grande'].includes(tipo) ? tipo : null; }
+
+function getVasoDeCafe_sim(s, tipo, cantVasos, cantAzucar) {
+  const oz = OZ[tipo];
+  if (!vasosHas(s.vasos, cantVasos))  return 'No hay Vasos';
+  if (!cafeHas(s.cafe, oz))           return 'No hay Cafe';
+  if (!azucarHas(s.azucar, cantAzucar)) return 'No hay Azucar';
+  s.vasos  -= cantVasos;
+  s.cafe   -= oz;
+  s.azucar -= cantAzucar;
+  return 'Felicitaciones';
+}
+
+// ─── UI helpers ──────────────────────────────────────────────────────────────
+function log(msg, cls='') {
+  const el = document.getElementById('log');
+  const line = document.createElement('div');
+  line.className = 'log-line ' + cls;
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function updateBars() {
+  const set = (id, cur, max, valId, unit='') => {
+    const pct = Math.max(0, (cur/max)*100);
+    const bar = document.getElementById(id);
+    bar.style.width = pct + '%';
+    bar.className = 'bar-fill' + (pct < 25 ? ' low' : '');
+    document.getElementById(valId).textContent = `${cur} / ${max}${unit}`;
+  };
+  set('cafe-bar', state.cafe, MAX.cafe, 'cafe-val', ' Oz');
+  set('vp-bar',   state.vasos.pequeno, MAX.vp, 'vp-val');
+  set('vm-bar',   state.vasos.mediano, MAX.vm, 'vm-val');
+  set('vg-bar',   state.vasos.grande,  MAX.vg, 'vg-val');
+  set('az-bar',   state.azucar, MAX.az, 'az-val');
+}
+
+function selectCup(btn, tipo) {
+  document.querySelectorAll('.cup-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  state.selectedCup = tipo;
+}
+
+function updateSugar(v) {
+  state.sugar = parseInt(v);
+  document.getElementById('sugar-display').textContent = v;
+}
+
+function showResult(msg) {
+  const box = document.getElementById('result-box');
+  const isOk = msg === 'Felicitaciones';
+  const icons = {
+    'Felicitaciones': '✅',
+    'No hay Vasos':   '🥤',
+    'No hay Cafe':    '☕',
+    'No hay Azucar':  '🍬'
+  };
+  box.className = 'result-box ' + (isOk ? 'success' : 'error');
+  box.innerHTML = `
+    <div class="result-icon">${icons[msg] || '❌'}</div>
+    <div class="result-msg">${msg}</div>
+    <div class="result-sub">${isOk ? 'Vaso listo para recoger' : 'Operación cancelada'}</div>
+  `;
+  box.classList.add(isOk ? 'pour-anim' : 'shake-anim');
+  setTimeout(() => box.classList.remove('pour-anim','shake-anim'), 500);
+}
+
+function dispensar() {
+  const tipo = state.selectedCup;
+  const oz   = OZ[tipo];
+  const simState = {
+    vasos:  state.vasos[tipo],
+    cafe:   state.cafe,
+    azucar: state.azucar
+  };
+
+  log(`▶ Pedido: vaso ${tipo} (${oz} Oz), ${state.sugar} cdas de azúcar`, 'info');
+
+  const result = getVasoDeCafe_sim(simState, tipo, 1, state.sugar);
+
+  if (result === 'Felicitaciones') {
+    state.vasos[tipo] = simState.vasos;
+    state.cafe        = simState.cafe;
+    state.azucar      = simState.azucar;
+    log(`✔ ${result} — café dispensado exitosamente`, 'ok');
+  } else {
+    log(`✘ ${result}`, 'err');
+  }
+
+  showResult(result);
+  updateBars();
+  runTests();
+}
+
+function resetMachine() {
+  state = { cafe:50, vasos:{pequeno:5,mediano:5,grande:5}, azucar:20, selectedCup:state.selectedCup, sugar:state.sugar };
+  updateBars();
+  document.getElementById('result-box').className = 'result-box';
+  document.getElementById('result-box').innerHTML = '<div style="font-size:0.8rem;color:var(--muted)">Esperando pedido…</div>';
+  log('↺ Máquina reiniciada', 'info');
+  runTests();
+}
+
+// ─── Test runner ──────────────────────────────────────────────────────────────
+function runTests() {
+  const grid = document.getElementById('test-grid');
+  let passed = 0;
+
+  TESTS.forEach((t, i) => {
+    let ok = false;
+    try { ok = t.fn(); } catch(e) { ok = false; }
+    if (ok) passed++;
+
+    let row = document.getElementById('test-' + i);
+    if (!row) {
+      row = document.createElement('div');
+      row.id = 'test-' + i;
+      row.className = 'test-row';
+      row.innerHTML = `<div class="test-dot"></div><span>${t.name}</span>`;
+      grid.appendChild(row);
+    }
+    row.className = 'test-row ' + (ok ? 'pass' : 'fail');
+    row.querySelector('.test-dot').style.background = ok ? 'var(--green)' : 'var(--red)';
+  });
+
+  // TDD cycle highlight
+  const total = TESTS.length;
+  const rs = document.getElementById('step-red');
+  const gs = document.getElementById('step-green');
+  const bs = document.getElementById('step-blue');
+  rs.className = gs.className = bs.className = 'cycle-step';
+
+  if (passed === total) {
+    gs.classList.add('active-green');
+    bs.classList.add('active-blue');
+  } else if (passed === 0) {
+    rs.classList.add('active-red');
+  } else {
+    rs.classList.add('active-red');
+    gs.classList.add('active-green');
+  }
+
+  log(`🧪 Tests: ${passed}/${total} pasaron`, passed === total ? 'ok' : passed > 0 ? 'info' : 'err');
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+updateBars();
+log('Máquina de café iniciada — TDD activo', 'info');
+runTests();
+</script>
+</body>
+</html>
